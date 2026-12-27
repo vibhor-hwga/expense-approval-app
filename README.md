@@ -40,9 +40,9 @@ Checks: `npm test` runs the API tests, and `npm run typecheck` checks the types.
 
 ## Deploy to Render
 
-1. Create a free PostgreSQL database, for example on [Neon](https://neon.com), and copy its connection string.
-2. On [Render](https://render.com), choose *New → Blueprint* and pick this repo. Render reads `render.yaml`.
-3. Paste the connection string as `DATABASE_URL` and deploy. The tables are created on the first start.
+On [Render](https://render.com), choose *New → Blueprint*, pick this repo and deploy. Render reads `render.yaml`,
+creates the app and a PostgreSQL database, and connects them. The tables are created on the first start.
+Render's free database expires after 30 days; to keep data longer, set `DATABASE_URL` to another PostgreSQL server.
 
 On any other host, set `NODE_ENV=production`, `JWT_SECRET` and `DATABASE_URL`, and serve the app over HTTPS.
 

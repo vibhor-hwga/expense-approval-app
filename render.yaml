@@ -1,5 +1,12 @@
 # Render Blueprint: render.com -> New -> Blueprint -> pick this repo.
-# DATABASE_URL is typed into Render when you create it, so it is never stored in git.
+# Creates the app and its database, and connects them. No secrets are stored in git.
+# Render's free database expires 30 days after it is created.
+databases:
+  - name: expense-approval-db
+    plan: free
+    region: singapore
+    ipAllowList: [] # only the app can connect, not the internet
+
 services:
   - type: web
     name: expense-approval-app
@@ -17,4 +24,6 @@ services:
       - key: JWT_SECRET
         generateValue: true
       - key: DATABASE_URL
-        sync: false
+        fromDatabase:
+          name: expense-approval-db
+          property: connectionString
