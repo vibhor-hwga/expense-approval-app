@@ -15,10 +15,11 @@ Employees submit expense claims with a receipt. Managers approve or reject them,
 
 ## Live demo
 
-https://vibhor-hwga.github.io/expense-approval-app/
+**https://expense-approval-app.onrender.com** runs the full app. It is on a free server, so the first visit can take
+about a minute to load.
 
-GitHub Pages cannot run a server, so the demo runs the same claim rules and SQL in the browser on PGlite, with
-sample data and no login. Refreshing resets it. The full app below has the Node.js API.
+If it is unavailable, https://vibhor-hwga.github.io/expense-approval-app/ is a backup that runs the same claim rules
+and SQL in the browser on PGlite, with no server or login. Refreshing resets it.
 
 ## Run it
 
