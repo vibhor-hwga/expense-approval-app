@@ -6,7 +6,8 @@ Employees submit expense claims with a receipt. Managers approve or reject them,
 
 ## Features
 
-- Sign-up and login, with separate employee and manager roles
+- Sign up to create a company, then add employees; each company's data is kept separate
+- One-click demo: every visitor gets a private workspace with sample claims
 - Expense claims with a JPG, PNG or PDF receipt (up to 5 MB)
 - Approve, or reject with a reason; each claim keeps its full history
 - Policy rules: a limit per category, a 30-day deadline and duplicate detection; claims that break one need a reason
@@ -17,7 +18,7 @@ Employees submit expense claims with a receipt. Managers approve or reject them,
 https://vibhor-hwga.github.io/expense-approval-app/
 
 GitHub Pages cannot run a server, so the demo runs the same claim rules and SQL in the browser on PGlite, with
-sample data and a role picker instead of login. Refreshing resets it. The full app below has the Node.js API.
+sample data and no login. Refreshing resets it. The full app below has the Node.js API.
 
 ## Run it
 
@@ -33,10 +34,17 @@ Open http://localhost:5173. `npm run seed` creates two demo accounts, `employee@
 `manager@example.com`; their password is in `server/seed.ts`. Run it while the app is stopped.
 
 With no setup, the app uses [PGlite](https://pglite.dev), which is PostgreSQL running inside Node, and keeps its
-data in `data/`. To use a PostgreSQL server instead, set `DATABASE_URL`. In production, also set `NODE_ENV=production`
-and `JWT_SECRET`, and serve the app over HTTPS.
+data in `data/`. To use a PostgreSQL server instead, set `DATABASE_URL`.
 
 Checks: `npm test` runs the API tests, and `npm run typecheck` checks the types.
+
+## Deploy to Render
+
+1. Create a free PostgreSQL database, for example on [Neon](https://neon.com), and copy its connection string.
+2. On [Render](https://render.com), choose *New → Blueprint* and pick this repo. Render reads `render.yaml`.
+3. Paste the connection string as `DATABASE_URL` and deploy. The tables are created on the first start.
+
+On any other host, set `NODE_ENV=production`, `JWT_SECRET` and `DATABASE_URL`, and serve the app over HTTPS.
 
 ## Code guide
 
@@ -44,9 +52,11 @@ Read in this order:
 
 | File | What it does |
 |---|---|
-| `server/schema.sql` | The tables: users, claims, receipts, claim_events, policies |
+| `server/schema.sql` | The tables: companies, users, claims, receipts, claim_events, policies |
 | `shared/types.ts` | Types shared by the API and the React app |
-| `server/auth.ts` | Password hashing, JWT login, role checks |
+| `server/auth.ts` | Password hashing, JWT login, role checks, adding employees |
+| `server/companies.ts` | Creating companies and the private demo workspaces |
+| `server/limits.ts` | Limits on login attempts, new accounts and storage |
 | `server/claims.ts` | Submitting, viewing and deciding claims; dashboard totals |
 | `server/routes.ts` | Connects URLs to those functions |
 | `server/policy.ts` | The three policy rules, and changing the limits |
@@ -60,7 +70,8 @@ Read in this order:
 - **Money is stored as whole paise**, because floating-point rupees cause rounding errors.
 - **The JWT is in an httpOnly, SameSite=Strict cookie**, so page scripts cannot read it and other sites cannot use it.
 - **The role is read from the database on each request**, not from the token, so a role change applies at once.
-- **Sign-up only creates employees.** Otherwise anyone could register as a manager and approve claims.
+- **Signing up creates a new company with you as its manager.** Nobody can join another company or choose their own role.
+- **Every claim query checks the company**, so one company can never read or approve another's claims.
 - **A claim, its receipt and its history entry are saved in one transaction**, so none can exist without the others.
 - **A decision updates the claim only while it is still pending.** If two managers decide at once, the second gets a 409 error.
 - **Broken rules are saved with the claim**, so changing a limit later does not rewrite old claims.
@@ -71,5 +82,5 @@ Read in this order:
 ## Not built yet
 
 - Reading the amount, date and vendor from receipts (OCR)
-- Login rate limiting, password reset, and a screen for creating managers
+- Password reset, removing employees, and more than one manager per company
 - Paging for long claim lists, and storing receipts outside the database

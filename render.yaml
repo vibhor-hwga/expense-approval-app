@@ -1,0 +1,20 @@
+# Render Blueprint: render.com -> New -> Blueprint -> pick this repo.
+# DATABASE_URL is typed into Render when you create it, so it is never stored in git.
+services:
+  - type: web
+    name: expense-approval-app
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: 24
+      - key: NODE_ENV
+        value: production
+      - key: JWT_SECRET
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false

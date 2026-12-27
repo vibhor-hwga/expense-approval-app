@@ -36,9 +36,10 @@ const CLAIM_COLUMNS = `c.id, u.name AS "employeeName", c.title, c.category, c.am
   to_char(c.spent_on, 'YYYY-MM-DD') AS "spentOn", c.status, c.created_at AS "createdAt",
   c.policy_flags AS "policyFlags"`;
 
-// Employees see only their own claims; managers see all. Every read below uses this rule.
-const VISIBLE = `($1 = 'manager' OR c.employee_id = $2)`;
-const viewer = (user: User) => [user.role, user.id];
+// Everyone is limited to their own company. Within it, employees see only their own claims and managers see all.
+// Every read below uses this rule, with "u" as the employee who made the claim.
+const VISIBLE = `u.company_id = $1 AND ($2 = 'manager' OR c.employee_id = $3)`;
+const viewer = (user: User) => [user.companyId, user.role, user.id];
 
 function claimId(raw: unknown): number {
   const id = Number(raw);
@@ -49,7 +50,7 @@ function claimId(raw: unknown): number {
 export function listClaims(db: Db, user: User, status: unknown): Promise<Claim[]> {
   return db.query<Claim>(
     `SELECT ${CLAIM_COLUMNS} FROM claims c JOIN users u ON u.id = c.employee_id
-     WHERE ${VISIBLE} AND ($3::text IS NULL OR c.status = $3) ORDER BY c.id DESC`,
+     WHERE ${VISIBLE} AND ($4::text IS NULL OR c.status = $4) ORDER BY c.id DESC`,
     [...viewer(user), statusFilter.parse(status) ?? null],
   );
 }
@@ -64,7 +65,7 @@ export async function submitClaim(db: Db, user: User, input: unknown, file?: Rec
   // The claim, its receipt and its first history entry are saved together or not at all.
   return db.transaction(async (tx) => {
     const flags = await checkPolicy(tx, {
-      employeeId: user.id, category: body.category, amountPaise: body.amount, spentOn: body.spentOn,
+      companyId: user.companyId, employeeId: user.id, category: body.category, amountPaise: body.amount, spentOn: body.spentOn,
     });
     if (flags.length && !body.policyReason) throw new HttpError(422, `${flags.join(' ')} Add a reason to submit it anyway.`);
     const [claim] = await tx.query<{ id: number }>(
@@ -85,7 +86,7 @@ export async function getClaim(db: Db, user: User, rawId: unknown): Promise<Clai
   const [claim] = await db.query<Omit<ClaimDetail, 'events'>>(
     `SELECT ${CLAIM_COLUMNS}, r.file_name AS "receiptName", r.mime_type AS "receiptType", c.policy_reason AS "policyReason"
      FROM claims c JOIN users u ON u.id = c.employee_id JOIN receipts r ON r.claim_id = c.id
-     WHERE ${VISIBLE} AND c.id = $3`,
+     WHERE ${VISIBLE} AND c.id = $4`,
     [...viewer(user), id],
   );
   if (!claim) throw new HttpError(404, 'Claim not found.');
@@ -99,7 +100,8 @@ export async function getClaim(db: Db, user: User, rawId: unknown): Promise<Clai
 
 export async function getReceipt(db: Db, user: User, rawId: unknown): Promise<{ type: string; content: Uint8Array }> {
   const [receipt] = await db.query<{ type: string; content: Uint8Array }>(
-    `SELECT r.mime_type AS type, r.content FROM receipts r JOIN claims c ON c.id = r.claim_id WHERE ${VISIBLE} AND c.id = $3`,
+    `SELECT r.mime_type AS type, r.content FROM receipts r JOIN claims c ON c.id = r.claim_id
+     JOIN users u ON u.id = c.employee_id WHERE ${VISIBLE} AND c.id = $4`,
     [...viewer(user), claimId(rawId)],
   );
   if (!receipt) throw new HttpError(404, 'Claim not found.');
@@ -112,9 +114,15 @@ export async function decideClaim(db: Db, user: User, rawId: unknown, input: unk
   const { decision, note } = decisionBody.parse(input);
   await db.transaction(async (tx) => {
     // "AND status = 'pending'" means that if two managers decide at once, only the first succeeds.
-    const updated = await tx.query(`UPDATE claims SET status = $1 WHERE id = $2 AND status = 'pending' RETURNING id`, [decision, id]);
+    const updated = await tx.query(
+      `UPDATE claims c SET status = $1 FROM users u
+       WHERE c.id = $2 AND c.status = 'pending' AND u.id = c.employee_id AND u.company_id = $3 RETURNING c.id`,
+      [decision, id, user.companyId],
+    );
     if (updated.length === 0) {
-      const found = await tx.query('SELECT id FROM claims WHERE id = $1', [id]);
+      const found = await tx.query(
+        'SELECT c.id FROM claims c JOIN users u ON u.id = c.employee_id WHERE c.id = $1 AND u.company_id = $2', [id, user.companyId],
+      );
       throw found.length ? new HttpError(409, 'This claim has already been decided.') : new HttpError(404, 'Claim not found.');
     }
     await tx.query('INSERT INTO claim_events (claim_id, actor_id, action, note) VALUES ($1, $2, $3, $4)', [
@@ -125,10 +133,11 @@ export async function decideClaim(db: Db, user: User, rawId: unknown, input: unk
 
 export async function getSummary(db: Db, user: User): Promise<Summary> {
   const statuses = await db.query<{ status: Status; count: number }>(
-    `SELECT c.status, count(*)::int AS count FROM claims c WHERE ${VISIBLE} GROUP BY c.status`, viewer(user),
+    `SELECT c.status, count(*)::int AS count FROM claims c JOIN users u ON u.id = c.employee_id
+     WHERE ${VISIBLE} GROUP BY c.status`, viewer(user),
   );
   const byCategory = await db.query<Summary['byCategory'][number]>(
-    `SELECT c.category, sum(c.amount_paise)::float8 AS "totalPaise" FROM claims c
+    `SELECT c.category, sum(c.amount_paise)::float8 AS "totalPaise" FROM claims c JOIN users u ON u.id = c.employee_id
      WHERE ${VISIBLE} AND c.status = 'approved' GROUP BY c.category ORDER BY 2 DESC`, viewer(user),
   );
   const counts = { pending: 0, approved: 0, rejected: 0 };

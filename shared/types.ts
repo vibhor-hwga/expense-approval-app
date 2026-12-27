@@ -9,7 +9,12 @@ export interface User {
   name: string;
   email: string;
   role: Role;
+  companyId: number;
+  companyName: string;
+  demo: boolean;
 }
+
+export type TeamMember = Pick<User, 'id' | 'name' | 'email' | 'role'>;
 
 export interface Claim {
   id: number;

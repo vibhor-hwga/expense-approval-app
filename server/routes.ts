@@ -4,6 +4,7 @@ import multer from 'multer';
 import { currentUser, requireRole } from './auth.ts';
 import { decideClaim, getClaim, getReceipt, getSummary, listClaims, submitClaim } from './claims.ts';
 import type { Db } from './db.ts';
+import { requireSpace } from './limits.ts';
 import { listPolicies, setPolicy } from './policy.ts';
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1 } });
@@ -15,7 +16,7 @@ export function apiRoutes(db: Db): Router {
     res.json(await listClaims(db, currentUser(res), req.query.status));
   });
   // The role is checked before the upload is read, so others cannot make the server load files.
-  router.post('/claims', requireRole('employee'), upload.single('receipt'), async (req, res) => {
+  router.post('/claims', requireRole('employee'), requireSpace(db), upload.single('receipt'), async (req, res) => {
     const file = req.file && { name: Buffer.from(req.file.originalname, 'latin1').toString('utf8'), bytes: req.file.buffer };
     res.status(201).json(await submitClaim(db, currentUser(res), req.body, file));
   });
@@ -34,7 +35,7 @@ export function apiRoutes(db: Db): Router {
     res.json(await getSummary(db, currentUser(res)));
   });
   router.get('/policies', async (_req, res) => {
-    res.json(await listPolicies(db));
+    res.json(await listPolicies(db, currentUser(res)));
   });
   router.put('/policies', async (req, res) => {
     await setPolicy(db, currentUser(res), req.body);

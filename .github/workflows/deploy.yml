@@ -11,6 +11,13 @@ concurrency: pages
 jobs:
   test-and-deploy:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: test
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 2s --health-retries 20
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
@@ -23,6 +30,21 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      - name: npm test (real PostgreSQL)
+        run: npm test
+        env:
+          TEST_DATABASE_URL: postgres://postgres:test@localhost:5432/postgres
+      - run: npm run build
+      - name: Start in production mode, as the live server does
+        run: |
+          npm start &
+          curl --retry 20 --retry-delay 1 --retry-connrefused -fsS http://localhost:4000/health
+          curl -fsS http://localhost:4000/ | grep -q '<div id="root">'
+          curl -fsS -i -H 'Content-Type: application/json' -d '{"role":"manager"}' http://localhost:4000/api/auth/demo | grep -i 'set-cookie.*Secure'
+        env:
+          NODE_ENV: production
+          JWT_SECRET: only-for-this-check
+          DATABASE_URL: postgres://postgres:test@localhost:5432/postgres
       - run: npm run build:demo
       - uses: actions/upload-pages-artifact@v3
         with:

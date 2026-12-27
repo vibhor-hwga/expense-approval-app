@@ -17,6 +17,8 @@ const schema = readFileSync(new URL('./schema.sql', import.meta.url), 'utf8');
 /** A normal PostgreSQL server, used when DATABASE_URL is set. */
 async function openServer(url: string): Promise<Db> {
   const pool = new pg.Pool({ connectionString: url });
+  // Hosted databases close idle connections. Without this, that would crash the app.
+  pool.on('error', (error) => console.error('Idle database connection closed:', error.message));
   await pool.query(schema);
   return {
     query: async <T>(sql: string, params?: unknown[]) => (await pool.query(sql, params)).rows as T[],
@@ -50,5 +52,5 @@ export async function openEmbedded(folder?: string): Promise<Db> {
 
 export function openDb(): Promise<Db> {
   const url = process.env.DATABASE_URL;
-  return url ? openServer(url) : openEmbedded('data/pg');
+  return url ? openServer(url) : openEmbedded('data/db');
 }
